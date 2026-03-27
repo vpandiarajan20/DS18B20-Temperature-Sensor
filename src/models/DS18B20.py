@@ -1,5 +1,4 @@
-from typing import (Any, ClassVar, Dict, Final, List, Mapping, Optional,
-                    Sequence, Tuple)
+from typing import (Any, ClassVar, Dict, Mapping, Optional, Sequence, Tuple)
 
 from typing_extensions import Self
 from viam.components.sensor import *
@@ -10,10 +9,10 @@ from viam.resource.easy_resource import EasyResource
 from viam.resource.types import Model, ModelFamily
 from viam.utils import SensorReading, ValueTypes
 
+from w1thermsensor import W1ThermSensor, W1ThermSensorError
+
 
 class Ds18b20(Sensor, EasyResource):
-    # To enable debug-level logging, either run viam-server with the --debug option,
-    # or configure your resource/machine to display debug logs.
     MODEL: ClassVar[Model] = Model(
         ModelFamily("viam", "DS18B20-Temperature-Sensor"), "DS18B20"
     )
@@ -22,34 +21,28 @@ class Ds18b20(Sensor, EasyResource):
     def new(
         cls, config: ComponentConfig, dependencies: Mapping[ResourceName, ResourceBase]
     ) -> Self:
-        """This method creates a new instance of this Sensor component.
-        The default implementation sets the name from the `config` parameter.
-
-        Args:
-            config (ComponentConfig): The configuration for this resource
-            dependencies (Mapping[ResourceName, ResourceBase]): The dependencies (both required and optional)
-
-        Returns:
-            Self: The resource
-        """
-        return super().new(config, dependencies)
+        self = super().new(config, dependencies)
+        self.reconfigure(config, dependencies)
+        return self
 
     @classmethod
     def validate_config(
         cls, config: ComponentConfig
     ) -> Tuple[Sequence[str], Sequence[str]]:
-        """This method allows you to validate the configuration object received from the machine,
-        as well as to return any required dependencies or optional dependencies based on that `config`.
-
-        Args:
-            config (ComponentConfig): The configuration for this resource
-
-        Returns:
-            Tuple[Sequence[str], Sequence[str]]: A tuple where the
-                first element is a list of required dependencies and the
-                second element is a list of optional dependencies
-        """
+        attrs = config.attributes.fields
+        if "sensor_id" in attrs and not attrs["sensor_id"].string_value:
+            raise ValueError("sensor_id must be a non-empty string if provided")
         return [], []
+
+    def reconfigure(
+        self, config: ComponentConfig, dependencies: Mapping[ResourceName, ResourceBase]
+    ) -> None:
+        attrs = config.attributes.fields
+        sensor_id = attrs["sensor_id"].string_value if "sensor_id" in attrs else None
+        if sensor_id:
+            self.sensor = W1ThermSensor(sensor_id=sensor_id)
+        else:
+            self.sensor = W1ThermSensor()
 
     async def get_readings(
         self,
@@ -58,8 +51,12 @@ class Ds18b20(Sensor, EasyResource):
         timeout: Optional[float] = None,
         **kwargs
     ) -> Mapping[str, SensorReading]:
-        self.logger.error("`get_readings` is not implemented")
-        raise NotImplementedError()
+        try:
+            temp = self.sensor.get_temperature()
+        except W1ThermSensorError as e:
+            self.logger.error("Failed to read DS18B20 sensor: %s", e)
+            raise
+        return {"temperature_celsius": temp}
 
     async def do_command(
         self,
@@ -68,12 +65,19 @@ class Ds18b20(Sensor, EasyResource):
         timeout: Optional[float] = None,
         **kwargs
     ) -> Mapping[str, ValueTypes]:
-        self.logger.error("`do_command` is not implemented")
-        raise NotImplementedError()
+        cmd = command.get("command")
+        if cmd == "find_sensors":
+            result = []
+            for s in W1ThermSensor.get_available_sensors():
+                try:
+                    temp = s.get_temperature()
+                except W1ThermSensorError:
+                    temp = None
+                result.append({"id": s.sensor_id, "temperature_celsius": temp})
+            return {"sensors": result}
+        raise ValueError(f"unsupported command: {cmd!r}")
 
     async def get_geometries(
         self, *, extra: Optional[Dict[str, Any]] = None, timeout: Optional[float] = None
     ) -> Sequence[Geometry]:
-        self.logger.error("`get_geometries` is not implemented")
-        raise NotImplementedError()
-
+        return []
