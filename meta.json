@@ -2,7 +2,7 @@
   "$schema": "https://dl.viam.dev/module.schema.json",
   "module_id": "viam:DS18B20-Temperature-Sensor",
   "visibility": "public",
-  "url": "",
+  "url": "https://github.com/vpandiarajan20/DS18B20-Temperature-Sensor",
   "description": "Modular sensor component: DS18B20",
   "applications": null,
   "markdown_link": "README.md",
